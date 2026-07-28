@@ -37,14 +37,14 @@ if __name__ == "__main__":
             n_epochs=10,
             gamma=0.99,
             gae_lambda=0.95,
-            ent_coef=0.0001,
+            ent_coef=0.001,
             verbose=1,
             tensorboard_log="./tensorboard/",
             device="auto",
         )
 
     model.learn(
-        total_timesteps=100_000,
+        total_timesteps=500_000,
         callback=checkpoint_callback,
         progress_bar=True,
         reset_num_timesteps=False

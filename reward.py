@@ -11,7 +11,7 @@ def calculate_reward(state, data):
         reward -= 1.5 * float((data.joint("body_float").qpos[2]-target_z)**2)
         reward -= 0.5 * float((data.joint("leftlink1_j").qvel[0]**2 + data.joint("leftlink2_j").qvel[0]**2 + data.joint("rightlink1_j").qvel[0]**2 + data.joint("rightlink2_j").qvel[0]**2))
         reward -= 1.0 * float((data.joint("leftwheel_j").qvel[0]**2 + data.joint("rightwheel_j").qvel[0]**2))
-        reward -= 3.0 * float((data.joint("leftlink1_j").qpos[0] - data.joint("rightlink1_j").qpos[0])**2)
+        reward -= 4.0 * float((data.joint("leftlink1_j").qpos[0] - data.joint("rightlink1_j").qpos[0])**2)
         if((data.joint("body_float").qpos[2]-target_z)**2 < 0.001):
             reward += 430
             if((data.joint("body_float").qpos[2]-target_z)**2 < 0.001) and ((data.joint("leftlink1_j").qpos[0] - data.joint("rightlink1_j").qpos[0])**2) < 0.01:

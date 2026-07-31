@@ -1,0 +1,77 @@
+<mujoco model="wheelleg">
+    <compiler angle="radian" autolimits="true"/>
+    <option timestep="0.0002" gravity="0 0 -9.81" />
+
+    <default>
+        <joint damping="2"/>
+        <geom friction="0.1 0.1 0.1" />
+        <position kp="0"/>
+    </default>
+
+    <asset>
+        <material name="grid" rgba="0.5 0.5 0.5 1" />
+    </asset>
+
+    <worldbody>
+        <light diffuse="0.3 0.3 0.3" pos="0 0 2" dir="0 0 -1" />
+        <geom type="plane" size="10 10 0.1" material="grid" />
+
+        <body name="body" pos="0 0 0.7">
+            <freejoint name="body_float" />
+            <inertial pos="0 0 0" mass="10" diaginertia="0.22 0.26 0.40" />
+            <geom type="box" size="0.25 0.15 0.1" rgba="1 1 1 1" />
+            <site name="body_site" pos="0 0 0" />
+
+                <body name="leftlink1" pos="0 0.17 0">
+                <joint name="leftlink1_j" type="hinge" axis="0 1 0"/>
+                <geom type="capsule" size="0.015 0.15" fromto="0 0 0 -0.26 0 -0.15" rgba="1 0 0 1" />
+                <inertial pos="-0.13 0 -0.075" mass="1.5" diaginertia="0.012 0.012 0.0003" quat="0.866 0 0.5 0" />
+
+                    <body name="leftlink2" pos="-0.26 0 -0.15">
+                        <joint name="leftlink2_j" type="hinge" axis="0 1 0" range="-0.6 0.3"/>
+                        <geom type="capsule" size="0.015 0.25" fromto="0 0 0 0.26 0 -0.427" />
+                        <inertial pos="0.13 0 -0.2135" mass="2.5" diaginertia="0.05 0.05 0.0003" quat="0.9659 0 -0.2588 0"/>
+
+                            <body name="leftwheel" pos="0.26 0 -0.427">
+                                <joint name="leftwheel_j" type="hinge" axis="0 1 0" />
+                                <geom type="cylinder" size="0.1 0.02" fromto="0 0.015 0 0 0.055 0" />
+                                <inertial pos="0 0.035 0" mass="1.5" diaginertia="0.003 0.006 0.003" />
+                            </body>   
+                    </body>
+                </body>
+
+                <body name="rightlink1" pos="0 -0.17 0">
+                <joint name="rightlink1_j" type="hinge" axis="0 1 0"/>
+                <geom type="capsule" size="0.015 0.15" fromto="0 0 0 -0.26 0 -0.15" rgba="1 0 0 1" />
+                <inertial pos="-0.13 0 -0.075" mass="1.5" diaginertia="0.012 0.012 0.0003" quat="0.866 0 0.5 0" />
+
+                    <body name="rightlink2" pos="-0.26 0 -0.15">
+                        <joint name="rightlink2_j" type="hinge" axis="0 1 0" range="-0.6 0.3"/>
+                        <geom type="capsule" size="0.015 0.25" fromto="0 0 0 0.26 0 -0.427" />
+                        <inertial pos="0.13 0 -0.2135" mass="2.5" diaginertia="0.05 0.05 0.0003" quat="0.9659 0 -0.2588 0" />
+
+                            <body name="rightwheel" pos="0.26 0 -0.427">
+                                <joint name="rightwheel_j" type="hinge" axis="0 1 0" />
+                                <geom type="cylinder" size="0.1 0.02" fromto="0 -0.015 0 0 -0.055 0" />
+                                <inertial pos="0 -0.035 0" mass="1.5" diaginertia="0.003 0.006 0.003" />
+                            </body>   
+                    </body>
+                </body>
+        </body>
+    </worldbody>
+
+    <actuator>
+        <motor name="leftlink1_ctrl" joint="leftlink1_j" ctrlrange="-25 25" />
+        <motor name="leftlink2_ctrl" joint="leftlink2_j" ctrlrange="-25 25" />
+        <motor name="leftwheel_ctrl" joint="leftwheel_j" ctrlrange="-25 25" />
+        <motor name="rightlink1_ctrl" joint="rightlink1_j" ctrlrange="-25 25" />
+        <motor name="rightlink2_ctrl" joint="rightlink2_j" ctrlrange="-25 25" />
+        <motor name="rightwheel_ctrl" joint="rightwheel_j" ctrlrange="-25 25" />
+        
+    </actuator>
+
+    <contact>
+        <exclude body1="leftlink1" body2="leftlink2" />
+        <exclude body1="rightlink1" body2="rightlink2" />
+    </contact>
+    </mujoco>

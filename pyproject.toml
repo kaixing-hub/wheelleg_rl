@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wheelleg"
+version = "0.1.0"
+description = "A simple wheelleg model rl learning."
+requires-python = ">=3.10"
+dependencies = [
+  "mjlab",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+wheelleg = ["**/*.xml"]
+
+# 如需本地开发 mjlab，取消下面两行注释并改为你的本地路径：
+# [tool.uv.sources]
+# mjlab = { path = "/path/to/mjlab", editable = true }
+
+[project.entry-points."mjlab.tasks"]
+wheelleg = "wheelleg.tasks.cartpole"

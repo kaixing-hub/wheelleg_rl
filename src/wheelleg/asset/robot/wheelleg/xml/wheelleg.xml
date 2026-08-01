@@ -1,6 +1,5 @@
 <mujoco model="wheelleg">
     <compiler angle="radian" autolimits="true"/>
-    <option timestep="0.0002" gravity="0 0 -9.81" />
 
     <default>
         <joint damping="2"/>
@@ -8,13 +7,8 @@
         <position kp="0"/>
     </default>
 
-    <asset>
-        <material name="grid" rgba="0.5 0.5 0.5 1" />
-    </asset>
-
     <worldbody>
         <light diffuse="0.3 0.3 0.3" pos="0 0 2" dir="0 0 -1" />
-        <geom type="plane" size="10 10 0.1" material="grid" />
 
         <body name="body" pos="0 0 0.7">
             <freejoint name="body_float" />

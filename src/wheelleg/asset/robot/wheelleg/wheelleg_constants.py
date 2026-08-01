@@ -4,26 +4,18 @@ from pathlib import Path
 
 import mujoco
 
-from mjlab import MJLAB_SRC_PATH
-from mjlab.actuator import BuiltinPositionActuatorCfg
+from mjlab.actuator import BuiltinPdActuatorCfg
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
-from mjlab.utils.actuator import (
-  ElectricActuator,
-  reflected_inertia_from_two_stage_planetary,
-)
-from mjlab.utils.spec_config import CollisionCfg
 
 ##
 # MJCF and assets
 ##
 
-wheelleg_XML: Path = (
-    MJLAB_SRC_PATH / "wheelleg" / "asset" / "robot" / "wheelleg" / "xml" / "wheelleg.xml"
-)
-assert wheelleg_XML.exists()
+WHEELLEG_XML: Path = Path(__file__).parent / "xml" / "wheelleg.xml"
+assert WHEELLEG_XML.exists()
 
 def get_spec() -> mujoco.MjSpec:
-  return mujoco.MjSpec.from_file(str(wheelleg_XML))
+  return mujoco.MjSpec.from_file(str(WHEELLEG_XML))
 
 ##
 # Actuator config
@@ -83,13 +75,12 @@ def get_wheelleg_cfg() -> EntityCfg:
 
 WHEELLEG_ACTION_SCALE: dict[str, float] = {}
 for a in WHEELLEG_ARTICULATION.actuators:
-  assert isinstance(a, BuiltinPositionActuatorCfg)
   e = a.effort_limit
   s = a.stiffness
   names = a.target_names_expr
   assert e is not None
   for n in names:
-    WHEELLEG_ACTION_SCALE[n] = 0.25 * e / s
+    WHEELLEG_ACTION_SCALE[n] = 0.25 * e / s if s else 1.0
 
 
 if __name__ == "__main__":
@@ -100,5 +91,4 @@ if __name__ == "__main__":
   robot = Entity(get_wheelleg_cfg())
 
   viewer.launch(robot.spec.compile())
-
 

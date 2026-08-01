@@ -1,7 +1,7 @@
+"""Standing task for the wheel-legged robot."""
+
 from __future__ import annotations
 
-import math as mt
-import numpy as np
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -12,230 +12,179 @@ from mjlab.actuator.xml_actuator import XmlActuatorCfg
 from mjlab.entity import Entity, EntityArticulationInfoCfg, EntityCfg
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs.mdp import (
+  base_ang_vel,
+  base_lin_vel,
   joint_pos_rel,
   joint_vel_rel,
+  projected_gravity,
   reset_joints_by_offset,
+  root_height_below_minimum,
   time_out,
 )
 from mjlab.envs.mdp.actions import JointEffortActionCfg
 from mjlab.managers.action_manager import ActionTermCfg
 from mjlab.managers.event_manager import EventTermCfg
-from mjlab.managers.observation_manager import (
-  ObservationGroupCfg,
-  ObservationTermCfg,
-)
+from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
-from mjlab.rl import (
-  RslRlModelCfg,
-  RslRlOnPolicyRunnerCfg,
-  RslRlPpoAlgorithmCfg,
-)
+from mjlab.rl import RslRlModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
 from mjlab.scene import SceneCfg
 from mjlab.sim import MujocoCfg, SimulationCfg
 from mjlab.terrains import TerrainEntityCfg
 from mjlab.viewer import ViewerConfig
 
-
-
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv
 
-_WHEELLEG_XML: Path = Path(__file__).parent / "wheelleg_stand.xml"
-_WHEELLEG_CFG = SceneEntityCfg(
-  "body",
-  joint_names = (
-    ".*_link1_j",
-    ".*_link2_j",
-    ".*_wheel_j",
-  )
+_WHEELLEG_XML = Path(__file__).parent / "wheelleg_stand.xml"
+_ROBOT_CFG = SceneEntityCfg("body")
+_JOINT_CFG = SceneEntityCfg(
+  "body", joint_names=(".*link1_j", ".*link2_j", ".*wheel_j")
 )
+_LEFT_LEG_CFG = SceneEntityCfg(
+  "body",
+  joint_names=("leftlink1_j", "leftlink2_j"),
+  preserve_order=True,
+)
+_RIGHT_LEG_CFG = SceneEntityCfg(
+  "body",
+  joint_names=("rightlink1_j", "rightlink2_j"),
+  preserve_order=True,
+)
+
+
 def _get_spec() -> mujoco.MjSpec:
   return mujoco.MjSpec.from_file(str(_WHEELLEG_XML))
 
 
-_WHEELLEG_ARTICULATION = EntityArticulationInfoCfg(
-  actuators = (XmlActuatorCfg(target_names_expr = (
-    ".*_link1_j",
-    ".*_link2_j",
-    ".*_wheel_j",
-  )))
+_ARTICULATION = EntityArticulationInfoCfg(
+  actuators=(
+    XmlActuatorCfg(target_names_expr=(".*link1_j", ".*link2_j", ".*wheel_j")),
+  )
 )
 
-_WHEELLEG_INIT = EntityCfg.InitialStateCfg(
-  pos = (0.0, 0.0, 0.65),
-  joint_pos = {
-    ".*_link1_j": 0.0,
-    ".*_link2_j": 0.0,
-    ".*_wheel_j": 0.0,
-  },
-  joint_vel = {".*": 0.0},
+_INITIAL_STATE = EntityCfg.InitialStateCfg(
+  pos=(0.0, 0.0, 0.68),
+  joint_pos={".*link1_j": 0.0, ".*link2_j": 0.0, ".*wheel_j": 0.0},
+  joint_vel={".*": 0.0},
 )
 
-_BALANCE_INIT = EntityCfg.InitialStateCfg(
-  pos = (0.0, 0.0, 0.5),
-  joint_pos = {
-    ".*": random.uniform(-1.5, 1.5),
-  },
-  joint_vel = {
-    ".*": 0.0
-  },
-)
 
 def _get_wheelleg_cfg() -> EntityCfg:
   return EntityCfg(
-    spec_fn = _get_spec,
-    articulation = _WHEELLEG_ARTICULATION,
-    init_state = _WHEELLEG_INIT,
+    spec_fn=_get_spec,
+    articulation=_ARTICULATION,
+    init_state=_INITIAL_STATE,
   )
 
-# observations,
-def quat_to_euler(w, x, y, z):
-    pitch = mt.asin(2*(w*y - x*z))
-    roll = mt.atan2(2*(w*x + y*z), 1 - 2*(x**2 + y**2))
-    yaw = mt.atan2(2*(w*z + x*y), 1 - 2*(y**2 + z**2))
 
-    euler = np.array(
-        [roll, pitch, yaw],
-        dtype=np.float64,
-    )
-
-    return euler
-
-def wheelleg_body_pos(
-    env: ManagerBasedRlEnv,
-    asset_cfg: _WHEELLEG_CFG,
+def standing_reward(
+  env: ManagerBasedRlEnv,
+  asset_cfg: SceneEntityCfg = _ROBOT_CFG,
+  left_leg_cfg: SceneEntityCfg = _LEFT_LEG_CFG,
+  right_leg_cfg: SceneEntityCfg = _RIGHT_LEG_CFG,
+  target_height: float = 0.68,
+  horizontal_margin: float = 0.5,
+  leg_symmetry_margin: float = 0.2,
+  yaw_rate_margin: float = 0.5,
 ) -> torch.Tensor:
+  """Reward upright, centered, symmetric posture with modest actions."""
   asset: Entity = env.scene[asset_cfg.name]
-#   angle = asset.data.joint_pos[:, asset_cfg.joint_ids]
-  body_pos = asset.data.body_com_pos_w
-  body_quat = asset.data.body_com_quat_w
-  body_euler = quat_to_euler(body_quat)
 
-  return torch.cat([body_pos, body_euler], dim = -1)
+  # 用重力方向看车体角度
+  upright = torch.clamp(-asset.data.projected_gravity_b[:, 2], min=0.0, max=1.0)
 
-def wheelleg_body_vel(
-    env: ManagerBasedRlEnv,
-    asset_cfg: _WHEELLEG_CFG,
-) -> torch.Tensor:
-  asset: Entity = env.scene[asset_cfg.name]
-  body_vel = asset.data.body_com_lin_vel_w
-  body_angle_vel = asset.data.body_com_ang_vel_w
+  horizontal_error = (
+    asset.data.root_link_pos_w[:, :2] - env.scene.env_origins[:, :2]
+  )
+  horizontal_distance_sq = torch.sum(torch.square(horizontal_error), dim=-1)
+  centered_score = torch.exp(-horizontal_distance_sq / horizontal_margin**2)
+  centered = (1.0 + centered_score) / 2.0
 
-  return torch.cat([body_vel, body_angle_vel], dim = -1)
+  # 对应的左右腿关节角度应尽量相同；轮子角度不参与对称约束。
+  left_leg_pos = asset.data.joint_pos[:, left_leg_cfg.joint_ids]
+  right_leg_pos = asset.data.joint_pos[:, right_leg_cfg.joint_ids]
+  leg_angle_difference_sq = torch.sum(
+    torch.square(left_leg_pos - right_leg_pos), dim=-1
+  )
+  leg_symmetry_score = torch.exp(
+    -leg_angle_difference_sq / leg_symmetry_margin**2
+  )
+  leg_symmetry = (1.0 + leg_symmetry_score) / 2.0
 
+  # Penalize rotation about the body's vertical (yaw) axis.
+  yaw_rate = asset.data.root_link_ang_vel_b[:, 2]
+  yaw_rate_score = torch.exp(-torch.square(yaw_rate / yaw_rate_margin))
+  yaw_still = (1.0 + yaw_rate_score) / 2.0
 
-# Rewards
-_GAUSSIAN_SCALE = mt.sqrt(-2 * mt.log(0.1))
-_QUADRATIC_SCALE = mt.sqrt(1 - 0.1)
+  height_error = asset.data.root_link_pos_w[:, 2] - target_height
+  height = torch.exp(-torch.square(height_error / 0.12))
+  action = env.action_manager.action
+  small_action = torch.exp(-0.0001 * torch.sum(torch.square(action), dim=-1))
+  return upright * centered * leg_symmetry * yaw_still * height * small_action
 
-def _gaussian_tolerance(x: torch.Tensor, margin: float) -> torch.Tensor:
-  if margin == 0:
-    return (x == 0).float()
-  scaled = x / margin * _GAUSSIAN_SCALE
-  return torch.exp(-0.5 * scaled**2)
-
-
-def _quadratic_tolerance(x: torch.Tensor, margin: float) -> torch.Tensor:
-  if margin == 0:
-    return (x == 0).float()
-  scaled = x / margin * _QUADRATIC_SCALE
-  return torch.clamp(1 - scaled**2, min=0.0)
-
-def wheelleg_smooth_reward(
-    env: ManagerBasedRlEnv,
-    wheelleg: SceneEntityCfg = _WHEELLEG_CFG,
-) -> torch.Tensor:
-  asset: Entity = env.scene[cart_cfg.name]
-
-  body_euler = quat_to_euler(asset.data.body_com_quat_w)
-  body_euler_cos = torch.cos(body_euler)
-  upright = (body_euler_cos + 1) / 2
-
-  body_pos = asset.data.body_com_pos_w
-  target_pos = [0.0, 0.0, 0.5]
-  distance_pos = body_pos - target_pos
-  centered = (1 + _quadratic_tolerance(distance_pos, margin = 0.3))
-
-  control = env.action_manager.action.squeeze(-1)
-  small_control = (4 + _quadratic_tolerance(control, margin=1.0)) / 5
-
-  body_vel = asset.data.body_com_lin_vel_w
-  body_angle_vel = asset.data.body_com_ang_vel_w
-  small_velocity = (1 + _gaussian_tolerance(body_vel)) / 2
-  small_angle_velocity = (1 + _gaussian_tolerance(body_angle_vel)) / 2
-
-  return upright * centered * small_control * small_velocity * small_angle_velocity
 
 def _make_env_cfg() -> ManagerBasedRlEnvCfg:
-  wheelleg_cfg = SceneEntityCfg(
-  "body",
-  joint_names = (
-    ".*_link1_j",
-    ".*_link2_j",
-    ".*_wheel_j",
-  )
-)
-
   actor_terms = {
-    "wheelleg_pos": ObservationTermCfg(
-      func = joint_pos_rel,
-      params = {"asset_cfg": wheelleg_cfg},
+    "joint_pos": ObservationTermCfg(
+      func=joint_pos_rel, params={"asset_cfg": _JOINT_CFG}
     ),
-    "wheelleg_body_pos": ObservationTermCfg(
-      func = wheelleg_body_pos,
-      params = {"asset_cfg": wheelleg_cfg},
+    "joint_vel": ObservationTermCfg(
+      func=joint_vel_rel, params={"asset_cfg": _JOINT_CFG}
     ),
-    "wheelleg_vel": ObservationTermCfg(
-      func = joint_vel_rel,
-      params = {"asset_cfg": SceneEntityCfg("body")},
+    "base_lin_vel": ObservationTermCfg(
+      func=base_lin_vel, params={"asset_cfg": _ROBOT_CFG}
     ),
-    "wheelleg_body_vel" : ObservationTermCfg(
-      func = wheelleg_body_vel,
-      params = {"asset_cfg" : SceneEntityCfg("body")}
-    )
+    "base_ang_vel": ObservationTermCfg(
+      func=base_ang_vel, params={"asset_cfg": _ROBOT_CFG}
+    ),
+    "projected_gravity": ObservationTermCfg(
+      func=projected_gravity, params={"asset_cfg": _ROBOT_CFG}
+    ),
   }
-
   observations = {
-    "actor": ObservationGroupCfg(actor_terms, enable_corruption=True),
-    "critic": ObservationGroupCfg({**actor_terms}),
+    "actor": ObservationGroupCfg(actor_terms, enable_corruption=False),
+    "critic": ObservationGroupCfg({**actor_terms}, enable_corruption=False),
   }
 
   actions: dict[str, ActionTermCfg] = {
     "effort": JointEffortActionCfg(
-      entity_name = "body",
-      actuator_names = (
-        ".*_link1_ctrl",
-        ".*_link2_ctrl",
-        ".*_wheel_ctrl",
-      ),
-      scale = 1.0,
-    ),
+      entity_name="body",
+      actuator_names=(".*link1_j", ".*link2_j", ".*wheel_j"),
+      scale=1.0,
+    )
   }
 
   events = {
-    "reset_legs": EventTermCfg(
-      func = reset_joints_by_offset,
-      mode = "reset" ,
-      params = {
-        "position_range": (-0.01, 0.01),
-        "velocity_range": (0.0, 0.0),
-        "asset_cfg": wheelleg_cfg,
-      }
+    "reset_joints": EventTermCfg(
+      func=reset_joints_by_offset,
+      mode="reset",
+      params={
+        "position_range": (-0.02, 0.02),
+        "velocity_range": (-0.01, 0.01),
+        "asset_cfg": _JOINT_CFG,
+      },
     )
   }
 
   rewards = {
-    "smooth_reward": RewardTermCfg(
-      func = wheelleg_smooth_reward,
-      weight = 1.0,
-      params = {"wheelleg_cfg": wheelleg_cfg}
+    "standing": RewardTermCfg(
+      func=standing_reward,
+      weight=1.0,
+      params={
+        "asset_cfg": _ROBOT_CFG,
+        "left_leg_cfg": _LEFT_LEG_CFG,
+        "right_leg_cfg": _RIGHT_LEG_CFG,
+      },
     )
   }
-
   terminations = {
     "time_out": TerminationTermCfg(func=time_out, time_out=True),
+    "base_too_low": TerminationTermCfg(
+      func=root_height_below_minimum,
+      params={"minimum_height": 0.10, "asset_cfg": _ROBOT_CFG},
+    ),
   }
 
   return ManagerBasedRlEnvCfg(
@@ -252,44 +201,39 @@ def _make_env_cfg() -> ManagerBasedRlEnvCfg:
     terminations=terminations,
     viewer=ViewerConfig(
       origin_type=ViewerConfig.OriginType.ASSET_BODY,
-      entity_name="wheelleg",
+      entity_name="body",
       body_name="body",
       distance=4.0,
       elevation=-15.0,
       azimuth=0.0,
     ),
-    sim=SimulationCfg(
-      mujoco=MujocoCfg(timestep=0.002, disableflags=("contact",)),
-    ),
+    sim=SimulationCfg(mujoco=MujocoCfg(timestep=0.002)),
     decimation=10,
     episode_length_s=15.0,
   )
 
-def wheelleg_stand_cfg(
-    play: bool = False,
-) -> ManagerBasedRlEnvCfg:
+
+def wheelleg_stand_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg = _make_env_cfg()
   if play:
     cfg.episode_length_s = 1e10
-    cfg.observations["actor"].enable_corruption = False
   return cfg
 
+
 def wheelleg_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
-    return RslRlOnPolicyRunnerCfg(
+  return RslRlOnPolicyRunnerCfg(
     actor=RslRlModelCfg(
-      hidden_dims=(64, 64),
+      hidden_dims=(128, 128),
       activation="elu",
-      obs_normalization=False,
+      obs_normalization=True,
       distribution_cfg={
         "class_name": "GaussianDistribution",
-        "init_std": 1.0,
+        "init_std": 0.5,
         "std_type": "scalar",
       },
     ),
     critic=RslRlModelCfg(
-      hidden_dims=(256, 256),
-      activation="elu",
-      obs_normalization=True,
+      hidden_dims=(128, 128), activation="elu", obs_normalization=True
     ),
     algorithm=RslRlPpoAlgorithmCfg(
       value_loss_coef=1.0,
@@ -298,15 +242,15 @@ def wheelleg_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
       entropy_coef=0.01,
       num_learning_epochs=5,
       num_mini_batches=4,
-      learning_rate=6.0e-4,
+      learning_rate=6.0e-2,
       schedule="adaptive",
       gamma=0.99,
       lam=0.95,
       desired_kl=0.01,
       max_grad_norm=1.0,
     ),
-    experiment_name="cartpole",
+    experiment_name="wheelleg_stand",
     save_interval=50,
-    num_steps_per_env=32,
-    max_iterations=500,
+    num_steps_per_env=200,
+    max_iterations=5000,
   )
